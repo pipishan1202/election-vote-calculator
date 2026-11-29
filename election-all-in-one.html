@@ -1,9 +1,9 @@
-<!DOCTYPE html><!-- 20261126132832 -->
+<!DOCTYPE html><!-- 20261129110606 -->
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>選舉・公投投票計算 (動態人數版)</title>
+  <title>投開票報告表填表輔助系統</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
@@ -24,26 +24,26 @@
 
     /* ===== 選舉資料 ===== */
     const initialData = [
-      { id: '縣市長', G: 0, F: 0, FC: false, candidates: zeros(18), B: 0 },
-      { id: '鎮長', G: 0, F: 0, FC: false, candidates: zeros(18), B: 0 },
-      { id: '村里長', G: 0, F: 0, FC: false, candidates: zeros(18), B: 0 },
-      { id: '代表', G: 0, F: 0, FC: false, candidates: zeros(18), B: 0 },
-      { id: '議員', G: 0, F: 0, FC: false, candidates: zeros(18), B: 0 },
-      { id: '山地原住民類', G: 0, F: 0, FC: false, candidates: zeros(18), B: 0 },
-      { id: '平地原住民類', G: 0, F: 0, FC: false, candidates: zeros(18), B: 0 }
+      { id: '縣市長', G: 0, F: 0, candidates: zeros(18), B: 0 },
+      { id: '鎮長', G: 0, F: 0, candidates: zeros(18), B: 0 },
+      { id: '村里長', G: 0, F: 0, candidates: zeros(18), B: 0 },
+      { id: '代表', G: 0, F: 0, candidates: zeros(18), B: 0 },
+      { id: '議員', G: 0, F: 0, candidates: zeros(18), B: 0 },
+      { id: '山地原住民類', G: 0, F: 0, candidates: zeros(18), B: 0 },
+      { id: '平地原住民類', G: 0, F: 0, candidates: zeros(18), B: 0 }
     ];
 
     /* ===== 公民投票資料 ===== */
     const initialRefData = [
-      { id: '案1', G: 0, F: 0, FC: false, A1: 0, A2: 0, B: 0 },
-      { id: '案2', G: 0, F: 0, FC: false, A1: 0, A2: 0, B: 0 },
-      { id: '案3', G: 0, F: 0, FC: false, A1: 0, A2: 0, B: 0 },
-      { id: '案4', G: 0, F: 0, FC: false, A1: 0, A2: 0, B: 0 },
-      { id: '案5', G: 0, F: 0, FC: false, A1: 0, A2: 0, B: 0 },
+      { id: '案1', G: 0, F: 0, A1: 0, A2: 0, B: 0 },
+      { id: '案2', G: 0, F: 0, A1: 0, A2: 0, B: 0 },
+      { id: '案3', G: 0, F: 0, A1: 0, A2: 0, B: 0 },
+      { id: '案4', G: 0, F: 0, A1: 0, A2: 0, B: 0 },
+      { id: '案5', G: 0, F: 0, A1: 0, A2: 0, B: 0 },
     ];
 
     /* ===== 本機記憶（localStorage，僅存在這台裝置的這個瀏覽器） ===== */
-    const STORAGE_KEYS = { election: 'voteCalc_election_v1', referendum: 'voteCalc_referendum_v1', issue: 'voteCalc_issue_v1' };
+    const STORAGE_KEYS = { election: 'voteCalc_election_v1', referendum: 'voteCalc_referendum_v1', issue: 'voteCalc_issue_v1', preset: 'voteCalc_preset_v1' };
 
     /* ===== 發出票數計算資料：每種票各自記住 領到票數、剩餘百張疊數、散張 ===== */
     const blankIssue = () => ({ received: '', stacks: '', loose: '' });
@@ -60,6 +60,17 @@
       } catch (e) {}
       return fb;
     };
+    /* ===== 系統名稱與署名；版本號＝檔案第一行的 14 位數時間戳（自動讀取，修改檔案時只需更新第一行） ===== */
+    const APP_NAME = '投開票報告表填表輔助系統';
+    const APP_DEVELOPER = '林愈烜';
+    const APP_ASSISTANT = '許純園';
+    const APP_VERSION = (() => {
+      try {
+        const c = [...document.childNodes].find(n => n.nodeType === 8);
+        const m = c && c.data.match(/\d{14}/);
+        return m ? m[0] : '';
+      } catch (e) { return ''; }
+    })();
     const STACK_SIZE = 100;
     const toInt = (v) => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
     const loadSaved = (key, fallback, valid, anyLength = false) => {
@@ -75,13 +86,21 @@
       try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
     };
 
-    /* ===== 輸入流程：① 選舉(投票權)人數 → ② 用餘票數（按「確認餘票」）→ ③ 開票數 ===== */
+    /* ===== 使用流程說明（依實際作業時間） ===== */
+    const GUIDE_STEPS = [
+      { when: '① 選舉日前', sub: '取得報表格式與領票數時', todo: '預先設定。先拿一張空白報表，填入各選舉種類的「領票人數 (G)」，並把選舉種類的名稱／順序調整成與報表一致。設定好可按「🔒 鎖定預設」，避免誤改。' },
+      { when: '② 投票結束', sub: '清算剩餘票完成', todo: '輸入「用餘票數 (F)」：可直接輸入，或按「🧮 前往用餘票/發出票計算機」輸入剩餘的疊數與散張，F 會自動帶回（不鎖定，隨時可改）。空白報表繼續填入用餘票數。' },
+      { when: '③ 開票完成', sub: '依計票紙上的數字', todo: '空白報表依計票紙數字繼續完成：輸入有效票（各候選人／同意、不同意）與無效票兩類數字。若系統出現異常提醒，可針對異常種類的選票進行複算。' },
+      { when: '④ 複算選票完成', sub: '', todo: '依報表上已有的數字鍵入系統，後段數字（有效 A、投票 C、已領未投 D、發出 E、檢核）由系統自動產生；報表先用鉛筆試填完整。' },
+      { when: '⑤ 確認填寫無問題', sub: '', todo: '確認沒問題後，才實際填入報表。若報表有誤填，需主管、主監同時蓋章。' }
+    ];
+
+    /* ===== 輸入進度引導（僅提示，不鎖定）：① 人數 G → ② 用餘票數 F → ③ 開票數 ===== */
     const getFlow = (item, votesSum) => {
       const G = Number(item.G) || 0;
       const F = Number(item.F) || 0;
       const gOk = G > 0;
-      /* 舊資料（尚無 FC 欄位）：已有人數與票數者視為已確認，避免被鎖住 */
-      const fOk = item.FC !== undefined ? !!item.FC : (gOk && (F > 0 || votesSum > 0));
+      const fOk = gOk && (F > 0 || votesSum > 0);
       const step = !gOk ? 1 : !fOk ? 2 : 3;
       return { G, F, gOk, fOk, step, fOver: F > G };
     };
@@ -89,12 +108,17 @@
     /* ===== 提醒訊息 ===== */
     const buildWarnings = (flow, calc, overNames) => {
       const w = [];
+      if (!flow.gOk && (flow.F > 0 || calc.C > 0)) {
+        w.push({ level: 'amber', text: '尚未填寫人數 G，請先填入領票人數（選舉日前預設），否則已領未投、檢核都無法正確判斷。' });
+      }
       if (flow.gOk && flow.fOver) {
         w.push({ level: 'red', text: `用餘票數 F（${flow.F}）大於人數 G（${flow.G}），請檢查 G、F 是否填錯。` });
       }
-      if (flow.fOk && !flow.fOver) {
-        if (calc.C > calc.E) {
-          w.push({ level: 'red', text: `開出票數 C（${calc.C}）加用餘票數 F（${flow.F}）已超過人數 G（${flow.G}）。請按「✏️ 修改人數／餘票」調整用餘票數 (F)，並再檢查餘票，之後重新核對票數。` });
+      if (flow.gOk && !flow.fOver) {
+        if (flow.F === 0 && calc.C > 0) {
+          w.push({ level: 'amber', text: '用餘票數 F 目前是 0。若投票結束已清算剩餘票，請填入用餘票數 F，或按「🧮 前往用餘票/發出票計算機」計算。' });
+        } else if (calc.C > calc.E) {
+          w.push({ level: 'red', text: `開出票數 C（${calc.C}）加用餘票數 F（${flow.F}）已超過人數 G（${flow.G}）。請調整用餘票數 F（可按「🧮 前往用餘票/發出票計算機」重新核對剩餘張數），並再檢查餘票，之後重新核對票數。` });
         } else if (calc.C > 0 && calc.D > 0) {
           w.push({ level: 'amber', text: `尚有已領未投 D＝${calc.D}。若票已全部填完，請確認餘票是否點錯，再檢查有效票、無效票是否漏記。` });
         }
@@ -127,6 +151,13 @@
 
       React.useEffect(() => { saveData(STORAGE_KEYS.election, data); }, [data]);
       React.useEffect(() => { saveData(STORAGE_KEYS.referendum, refData); }, [refData]);
+      /* 選舉日前預設鎖定：領票人數 (G)、選舉種類名稱順序、公投案數（可隨時解除） */
+      const [presetLocked, setPresetLocked] = React.useState(() => {
+        try { return localStorage.getItem(STORAGE_KEYS.preset) === '1'; } catch (e) { return false; }
+      });
+      React.useEffect(() => {
+        try { localStorage.setItem(STORAGE_KEYS.preset, presetLocked ? '1' : '0'); } catch (e) {}
+      }, [presetLocked]);
       const [issueData, setIssueData] = React.useState(loadIssue);
       const [issueSel, setIssueSel] = React.useState('election-0');
       React.useEffect(() => { saveData(STORAGE_KEYS.issue, issueData); }, [issueData]);
@@ -148,6 +179,7 @@
       const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || ('ontouchstart' in window && Math.min(vp.w, vp.h) < 820);
 
       const handleInputChange = (index, field, value, candidateIndex = null) => {
+        if (presetLocked && field === 'G') return;
         const newValue = value === '' ? '' : Math.max(0, parseInt(value)) || 0;
         const newData = [...data];
         if (candidateIndex !== null) {
@@ -178,30 +210,14 @@
       /* 可修改名稱的選舉類型（依位置）：縣市長、鎮長、村里長、代表、議員、山地原住民類、平地原住民類（全部） */
       const EDITABLE_NAME_IDX = [0, 1, 2, 3, 4, 5, 6];
       const handleNameChange = (index, value) => {
+        if (presetLocked) return;
         const newData = [...data];
         newData[index] = { ...newData[index], id: value };
         setData(newData);
       };
 
-      /* 確認餘票（解鎖開票數欄位） / 重新修改人數與餘票（再次鎖住開票數欄位） */
-      const setFlowConfirmed = (kind, idx, confirmed) => {
-        if (kind === 'election') {
-          const nd = [...data];
-          nd[idx] = { ...nd[idx], FC: confirmed };
-          setData(nd);
-        } else {
-          const nd = [...refData];
-          nd[idx] = { ...nd[idx], FC: confirmed };
-          setRefData(nd);
-        }
-      };
-      const confirmFlow = (kind, idx) => setFlowConfirmed(kind, idx, true);
-      const unlockFlow = (kind, idx, votesSum) => {
-        if (votesSum > 0 && !window.confirm('此項目已填入票數。修改人數／餘票後，開票數欄位會暫時鎖住，需重新按「確認餘票」，並請務必重新核對票數。確定要修改嗎？')) return;
-        setFlowConfirmed(kind, idx, false);
-      };
-
       const handleRefChange = (index, field, value) => {
+        if (presetLocked && field === 'G') return;
         /* 空白時保留空字串，手機才能把 0 刪掉；計算時空白視為 0 */
         const newValue = value === '' ? '' : Math.max(0, parseInt(value)) || 0;
         const newData = [...refData];
@@ -228,9 +244,9 @@
         if (tab === 'issue') {
           setIssueData(initialIssue());
         } else if (tab === 'election') {
-          setData(data.map(d => ({ ...d, G: 0, F: 0, FC: false, B: 0, candidates: d.candidates.map(() => 0) })));
+          setData(data.map(d => ({ ...d, G: presetLocked ? d.G : 0, F: 0, B: 0, candidates: d.candidates.map(() => 0) })));
         } else {
-          setRefData(refData.map(d => ({ ...d, G: 0, F: 0, FC: false, A1: 0, A2: 0, B: 0 })));
+          setRefData(refData.map(d => ({ ...d, G: presetLocked ? d.G : 0, F: 0, A1: 0, A2: 0, B: 0 })));
         }
       };
 
@@ -288,10 +304,8 @@
       };
 
       /* 輸入流程引導：步驟列、確認/修改按鈕、提醒訊息 */
-      /* 點「用餘票數 (F)」欄位：跳到「用餘票/發出票計算機」，算出的剩餘張數會自動帶回 F */
-      const goCalc = (kind, idx, flow, gLabel) => {
-        if (!flow.gOk) { window.alert(`請先填寫${gLabel} (G)`); return; }
-        if (flow.fOk) { window.alert('已確認餘票。如需修改，請按「✏️ 修改人數／餘票」。'); return; }
+      /* 按「🧮 前往用餘票/發出票計算機」：跳到計算機，算出的剩餘張數會自動帶回 F */
+      const goCalc = (kind, idx) => {
         setIssueSel(`${kind}-${idx}`);
         switchTab('issue');
       };
@@ -305,37 +319,47 @@
             <span className="text-gray-400">›</span>
             <span className={`px-2 py-1 rounded ${stepCls(3, flow.step)}`}>③ 開票數</span>
           </div>
-          {flow.step === 1 && <p className="mt-1 text-[11px] text-blue-700">請先填寫「{gLabel} (G)」，才能填用餘票數。</p>}
-          {flow.step === 2 && <p className="mt-1 text-[11px] text-blue-700">請點「用餘票數 (F)」欄位，到計算機輸入剩餘張數（會自動帶回 F）；回來確認無誤後按「✔ 確認餘票」，才能填開票數。</p>}
+          {flow.step === 1 && <p className="mt-1 text-[11px] text-blue-700">選舉日前：請先填入「{gLabel} (G)」。</p>}
+          {flow.step === 2 && <p className="mt-1 text-[11px] text-blue-700">投票結束後：請輸入「用餘票數 (F)」，或按下方「🧮 前往用餘票/發出票計算機」輸入剩餘張數（會自動帶回 F）。</p>}
         </div>
       );
-      const renderFlowButtons = (kind, idx, flow, votesSum) => (
+      const renderFlowButtons = (kind, idx) => (
         <div className="flex flex-wrap gap-2 mb-3">
-          {!flow.fOk ? (
-            <>
-              <button
-                onClick={() => { setIssueSel(`${kind}-${idx}`); switchTab('issue'); }}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white shadow-sm"
-              >
-                🧮 前往用餘票/發出票計算機
-              </button>
-              <button
-                onClick={() => confirmFlow(kind, idx)}
-                disabled={!flow.gOk || flow.fOver}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-green-600 text-white shadow-sm disabled:opacity-40"
-              >
-                ✔ 確認餘票
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={() => unlockFlow(kind, idx, votesSum)}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-white shadow-sm"
-            >
-              ✏️ 修改人數／餘票
-            </button>
-          )}
+          <button
+            onClick={() => goCalc(kind, idx)}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 text-white shadow-sm"
+          >
+            🧮 前往用餘票/發出票計算機
+          </button>
         </div>
+      );
+      /* 使用流程說明 + 選舉日前預設鎖定 */
+      const renderTopPanel = () => (
+        <>
+          <details className="bg-white rounded-xl card-shadow border border-blue-100">
+            <summary className="p-3 text-sm font-bold text-blue-700 cursor-pointer">📖 使用流程說明（點開查看）</summary>
+            <ol className="px-4 pb-3 space-y-2 text-[12px] text-gray-700">
+              {GUIDE_STEPS.map((s, i) => (
+                <li key={i}>
+                  <div className="font-bold text-gray-800">{s.when}{s.sub && <span className="font-normal text-gray-500">　{s.sub}</span>}</div>
+                  <div>{s.todo}</div>
+                </li>
+              ))}
+            </ol>
+          </details>
+          <div className={`rounded-xl p-3 card-shadow flex items-center justify-between gap-2 ${presetLocked ? 'bg-amber-50 border border-amber-200' : 'bg-white'}`}>
+            <div className="text-xs">
+              <div className="font-bold text-gray-700">{presetLocked ? '🔒 預設已鎖定' : '🔓 選舉日前預設'}</div>
+              <div className="text-gray-500">領票人數 (G)、選舉種類名稱順序、公投案數</div>
+            </div>
+            <button
+              onClick={() => setPresetLocked(v => !v)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm text-white ${presetLocked ? 'bg-amber-500' : 'bg-gray-600'}`}
+            >
+              {presetLocked ? '🔓 解除鎖定' : '🔒 鎖定預設'}
+            </button>
+          </div>
+        </>
       );
       const renderWarnings = (list) => list.length === 0 ? null : (
         <div className="space-y-1 mb-3">
@@ -347,10 +371,11 @@
 
       const renderElectionInput = () => (
         <div className="max-w-md mx-auto space-y-6">
+          {renderTopPanel()}
           {data.map((item, idx) => {
             const calc = calculateValues(item);
             const flow = getFlow(item, calc.C);
-            const overIdx = flow.fOk && !flow.fOver ? item.candidates.map((v, i) => ((Number(v) || 0) > calc.E ? i + 1 : 0)).filter(Boolean) : [];
+            const overIdx = flow.gOk && !flow.fOver ? item.candidates.map((v, i) => ((Number(v) || 0) > calc.E ? i + 1 : 0)).filter(Boolean) : [];
             const warns = buildWarnings(flow, calc, overIdx.map(n => `第 ${n} 位候選人`));
             return (
               <div key={idx} className="bg-white rounded-xl p-4 card-shadow border border-gray-100">
@@ -359,8 +384,9 @@
                     <input
                       type="text"
                       value={item.id}
+                      disabled={presetLocked}
                       onChange={(e) => handleNameChange(idx, e.target.value)}
-                      className="text-lg font-black text-blue-700 bg-transparent border-b border-dashed border-blue-300 w-36 focus:outline-none focus:border-blue-600"
+                      className="text-lg font-black text-blue-700 bg-transparent border-b border-dashed border-blue-300 w-36 focus:outline-none focus:border-blue-600 disabled:border-transparent"
                     />
                   ) : (
                     <h2 className="text-lg font-black text-blue-700">{item.id}</h2>
@@ -376,20 +402,20 @@
                 <div className="grid grid-cols-2 gap-3 mb-4">
                   <div className="bg-amber-50 p-2 rounded border border-amber-100">
                     <label className="block text-[10px] text-amber-700 font-bold">選舉人數 (G)</label>
-                    <input type="number" inputmode="numeric" value={item.G} disabled={flow.fOk} onChange={(e) => handleInputChange(idx, 'G', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none disabled:opacity-50" />
+                    <input type="number" inputmode="numeric" value={item.G} disabled={presetLocked} onChange={(e) => handleInputChange(idx, 'G', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none disabled:opacity-60" />
                   </div>
-                  <div className={`bg-amber-50 p-2 rounded border border-amber-100 ${flow.gOk && !flow.fOk ? 'cursor-pointer' : 'opacity-60'}`} onClick={() => goCalc('election', idx, flow, '選舉人數')}>
-                    <label className="block text-[10px] text-amber-700 font-bold">用餘票數 (F){flow.gOk && !flow.fOk && ' 👉 點此計算'}</label>
-                    <input type="number" inputmode="numeric" value={item.F} readOnly className="w-full bg-transparent font-bold text-lg focus:outline-none pointer-events-none" />
+                  <div className="bg-amber-50 p-2 rounded border border-amber-100">
+                    <label className="block text-[10px] text-amber-700 font-bold">用餘票數 (F)</label>
+                    <input type="number" inputmode="numeric" value={item.F} onChange={(e) => handleInputChange(idx, 'F', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none" />
                   </div>
                 </div>
 
-                {renderFlowButtons('election', idx, flow, calc.C)}
+                {renderFlowButtons('election', idx)}
                 {renderWarnings(warns)}
 
                 <div className="bg-green-50 rounded-lg p-3 relative">
                   <div className="flex justify-between items-center mb-2">
-                    <span className="text-[10px] font-bold text-green-700">候選人票數{!flow.fOk && ' 🔒（請先完成步驟 ①②）'}</span>
+                    <span className="text-[10px] font-bold text-green-700">候選人票數</span>
                     <div className="flex gap-2">
                       <button
                         onClick={() => removeCandidate(idx)}
@@ -410,13 +436,13 @@
                     {item.candidates.map((vote, cIdx) => (
                       <div key={cIdx} className={`bg-white border rounded p-1 ${overIdx.includes(cIdx + 1) ? 'border-red-500 bg-red-50' : 'border-green-200'}`}>
                         <label className="block text-[8px] text-gray-400 text-center">{cIdx+1}</label>
-                        <input type="number" inputmode="numeric" value={vote === 0 ? '' : vote} placeholder="0" disabled={!flow.fOk} onChange={(e) => handleInputChange(idx, 'candidates', e.target.value, cIdx)} className="w-full bg-transparent text-sm text-center font-medium focus:outline-none disabled:opacity-40" />
+                        <input type="number" inputmode="numeric" value={vote === 0 ? '' : vote} placeholder="0" onChange={(e) => handleInputChange(idx, 'candidates', e.target.value, cIdx)} className="w-full bg-transparent text-sm text-center font-medium focus:outline-none" />
                       </div>
                     ))}
                   </div>
                   <div className="mt-4 pt-2 border-t border-green-200 flex items-center justify-between">
                     <label className="text-xs font-bold text-red-600">無效票 (B)</label>
-                    <input type="number" inputmode="numeric" value={item.B} disabled={!flow.fOk} onChange={(e) => handleInputChange(idx, 'B', e.target.value)} className="w-24 bg-red-50 border border-red-200 rounded px-2 py-1 text-center font-bold focus:outline-none disabled:opacity-40" />
+                    <input type="number" inputmode="numeric" value={item.B} onChange={(e) => handleInputChange(idx, 'B', e.target.value)} className="w-24 bg-red-50 border border-red-200 rounded px-2 py-1 text-center font-bold focus:outline-none" />
                   </div>
                 </div>
               </div>
@@ -473,10 +499,11 @@
 
       /* 公投案數增減：新增在最後；減少移除最後一案（至少保留 1 案，有數據先確認） */
       const addRefCase = () => {
-        setRefData([...refData, { id: `案${refData.length + 1}`, G: 0, F: 0, FC: false, A1: 0, A2: 0, B: 0 }]);
+        if (presetLocked) return;
+        setRefData([...refData, { id: `案${refData.length + 1}`, G: 0, F: 0, A1: 0, A2: 0, B: 0 }]);
       };
       const removeRefCase = () => {
-        if (refData.length <= 1) return;
+        if (presetLocked || refData.length <= 1) return;
         const last = refData[refData.length - 1];
         const hasData = ['G', 'F', 'A1', 'A2', 'B'].some(k => Number(last[k]) > 0);
         if (hasData && !window.confirm(`「${last.id}」已有輸入數據，確定要移除嗎？`)) return;
@@ -487,13 +514,14 @@
 
       const renderRefInput = () => (
         <div className="max-w-md mx-auto space-y-6">
+          {renderTopPanel()}
           <div className="bg-white rounded-xl p-3 card-shadow flex items-center justify-between">
             <span className="font-bold text-gray-700">公投案數：<span className="text-blue-700 text-lg">{refData.length}</span> 案</span>
             <div className="flex gap-2">
-              <button onClick={removeRefCase} disabled={refData.length <= 1}
+              <button onClick={removeRefCase} disabled={presetLocked || refData.length <= 1}
                 className="bg-red-500 text-white text-sm px-3 py-1.5 rounded-full shadow active:scale-95 disabled:opacity-40">➖ 減少</button>
-              <button onClick={addRefCase}
-                className="bg-green-600 text-white text-sm px-3 py-1.5 rounded-full shadow active:scale-95">➕ 新增</button>
+              <button onClick={addRefCase} disabled={presetLocked}
+                className="bg-green-600 text-white text-sm px-3 py-1.5 rounded-full shadow active:scale-95 disabled:opacity-40">➕ 新增</button>
             </div>
           </div>
           {refData.map((item, idx) => {
@@ -501,7 +529,7 @@
             const ok = calc.E === calc.C;
             const flow = getFlow(item, calc.C);
             const refOver = [];
-            if (flow.fOk && !flow.fOver) {
+            if (flow.gOk && !flow.fOver) {
               if (calc.A1 > calc.E) refOver.push('同意票數');
               if (calc.A2 > calc.E) refOver.push('不同意票數');
             }
@@ -519,32 +547,31 @@
                 <div className="grid grid-cols-2 gap-3 mb-3">
                   <div className="bg-amber-50 p-2 rounded border border-amber-100">
                     <label className="block text-[10px] text-amber-700 font-bold">投票權人數 (G)</label>
-                    <input type="number" inputmode="numeric" min="0" value={item.G} disabled={flow.fOk} onChange={(e) => handleRefChange(idx, 'G', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none disabled:opacity-50" />
+                    <input type="number" inputmode="numeric" min="0" value={item.G} disabled={presetLocked} onChange={(e) => handleRefChange(idx, 'G', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none disabled:opacity-60" />
                   </div>
-                  <div className={`bg-amber-50 p-2 rounded border border-amber-100 ${flow.gOk && !flow.fOk ? 'cursor-pointer' : 'opacity-60'}`} onClick={() => goCalc('referendum', idx, flow, '投票權人數')}>
-                    <label className="block text-[10px] text-amber-700 font-bold">用餘票數 (F){flow.gOk && !flow.fOk && ' 👉 點此計算'}</label>
-                    <input type="number" inputmode="numeric" min="0" value={item.F} readOnly className="w-full bg-transparent font-bold text-lg focus:outline-none pointer-events-none" />
+                  <div className="bg-amber-50 p-2 rounded border border-amber-100">
+                    <label className="block text-[10px] text-amber-700 font-bold">用餘票數 (F)</label>
+                    <input type="number" inputmode="numeric" min="0" value={item.F} onChange={(e) => handleRefChange(idx, 'F', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none" />
                   </div>
                 </div>
 
-                {renderFlowButtons('referendum', idx, flow, calc.C)}
+                {renderFlowButtons('referendum', idx)}
                 {renderWarnings(warns)}
 
                 <div className="bg-green-50 rounded-lg p-3">
-                  {!flow.fOk && <p className="text-[10px] font-bold text-green-700 mb-2">🔒 請先完成步驟 ①②</p>}
                   <div className="grid grid-cols-2 gap-3">
                     <div className="bg-white border border-green-200 rounded p-2">
                       <label className="block text-[10px] text-green-700 font-bold">同意票數 (A1)</label>
-                      <input type="number" inputmode="numeric" min="0" value={item.A1} disabled={!flow.fOk} onChange={(e) => handleRefChange(idx, 'A1', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none disabled:opacity-40" />
+                      <input type="number" inputmode="numeric" min="0" value={item.A1} onChange={(e) => handleRefChange(idx, 'A1', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none" />
                     </div>
                     <div className="bg-white border border-green-200 rounded p-2">
                       <label className="block text-[10px] text-green-700 font-bold">不同意票數 (A2)</label>
-                      <input type="number" inputmode="numeric" min="0" value={item.A2} disabled={!flow.fOk} onChange={(e) => handleRefChange(idx, 'A2', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none disabled:opacity-40" />
+                      <input type="number" inputmode="numeric" min="0" value={item.A2} onChange={(e) => handleRefChange(idx, 'A2', e.target.value)} className="w-full bg-transparent font-bold text-lg focus:outline-none" />
                     </div>
                   </div>
                   <div className="mt-3 pt-2 border-t border-green-200 flex items-center justify-between">
                     <label className="text-xs font-bold text-red-600">無效票 (B)</label>
-                    <input type="number" inputmode="numeric" min="0" value={item.B} disabled={!flow.fOk} onChange={(e) => handleRefChange(idx, 'B', e.target.value)} className="w-24 bg-red-50 border border-red-200 rounded px-2 py-1 text-center font-bold focus:outline-none disabled:opacity-40" />
+                    <input type="number" inputmode="numeric" min="0" value={item.B} onChange={(e) => handleRefChange(idx, 'B', e.target.value)} className="w-24 bg-red-50 border border-red-200 rounded px-2 py-1 text-center font-bold focus:outline-none" />
                   </div>
                 </div>
 
@@ -580,11 +607,8 @@
         const cur = { ...(issueData[group][idx] || blankIssue()), received: receivedOf(group, idx) };
         const curName = srcOf(group)[idx].id;
         const r = issueCalc(cur, cur.received);
-        /* 已確認餘票的項目：計算機欄位鎖住，避免繞過輸入頁的鎖定 */
-        const srcItem = srcOf(group)[idx];
-        const locked = getFlow(srcItem, (group === 'election' ? calculateValues(srcItem) : calculateRefValues(srcItem)).C).fOk;
         const setField = (f, v) => {
-          if (locked) return;
+          if (f === 'received' && presetLocked) return;  /* 領票人數 (G) 已鎖定 */
           const val = v === '' ? '' : String(Math.max(0, toInt(v)));
           if (f === 'received') {
             const G = val === '' ? 0 : Number(val);
@@ -608,7 +632,6 @@
           else setRefData(prev => prev.map((d, i) => i === idx ? { ...d, F } : d));
         };
         const clearRemain = () => {
-          if (locked) return;
           setIssueData(prev => {
             const arr = [...prev[group]];
             while (arr.length <= idx) arr.push(blankIssue());
@@ -629,7 +652,7 @@
             <label htmlFor={'iss-' + f} className="block text-sm text-gray-600 font-bold mb-1">{label}</label>
             <div className="flex items-center gap-2">
               <input id={'iss-' + f} type="number" inputMode="numeric" min="0" enterKeyHint={f === 'loose' ? 'done' : 'next'}
-                value={cur[f]} disabled={locked} onChange={(e) => setField(f, e.target.value)} onKeyDown={onEnter(f)}
+                value={cur[f]} disabled={f === 'received' && presetLocked} onChange={(e) => setField(f, e.target.value)} onKeyDown={onEnter(f)}
                 className="big-num flex-1 min-w-0 text-right font-bold border-2 border-gray-300 rounded-lg px-3 py-1 focus:outline-none focus:border-blue-600 disabled:opacity-50" />
               <span className="text-gray-500 w-6">{unit}</span>
             </div>
@@ -653,7 +676,7 @@
               </select>
             </div>
 
-            {locked && <div className="text-center text-sm text-amber-700 font-bold bg-amber-50 border border-amber-200 rounded-xl p-2">🔒 此項目已確認餘票。請回「{group === 'election' ? '選舉' : '公民投票'}」頁按「✏️ 修改人數／餘票」後才能修改。</div>}
+            {presetLocked && <div className="text-center text-sm text-amber-700 font-bold bg-amber-50 border border-amber-200 rounded-xl p-2">🔒 領票人數 (G) 已鎖定。如需修改，請回「選舉」或「公民投票」頁按「🔓 解除鎖定」。</div>}
             {numField('received', `領到票數（＝${group === 'election' ? '選舉人數' : '投票權人數'} G）`, '張')}
             {numField('stacks', '剩餘 百張（幾疊）', '疊')}
             {numField('loose', '剩餘 散張', '張')}
@@ -675,8 +698,8 @@
             {toInt(cur.loose) >= STACK_SIZE && <div className="text-center text-sm text-red-600 font-bold">⚠ 散張已滿 {STACK_SIZE} 張，應該算成一疊</div>}
 
             <div className="grid grid-cols-1 gap-2">
-              <button onClick={clearRemain} disabled={locked}
-                className="py-3 rounded-xl font-bold bg-white border-2 border-gray-300 text-gray-700 active:bg-gray-100 disabled:opacity-40">清除剩餘</button>
+              <button onClick={clearRemain}
+                className="py-3 rounded-xl font-bold bg-white border-2 border-gray-300 text-gray-700 active:bg-gray-100">清除剩餘</button>
             </div>
 
             <div className="bg-white rounded-xl p-2 card-shadow">
@@ -753,7 +776,10 @@
           {/* Header */}
           <div className="bg-white shadow-md sticky top-0 z-20 p-3">
             <div className="flex flex-wrap justify-between items-center gap-2">
-              <h1 className="text-lg font-bold text-gray-800">{tab === 'election' ? '選舉計算' : tab === 'referendum' ? '公民投票計算' : '用餘票/發出票計算機'}</h1>
+              <div>
+                <div className="text-[11px] font-bold text-blue-700 leading-tight">{APP_NAME}</div>
+                <h1 className="text-lg font-bold text-gray-800">{tab === 'election' ? '選舉計算' : tab === 'referendum' ? '公民投票計算' : '用餘票/發出票計算機'}</h1>
+              </div>
               <div className="flex flex-wrap gap-2">
                 {tab !== 'issue' && viewMode === 'output' && isMobile && (
                   <button
@@ -805,6 +831,12 @@
             ) : (
               renderOutputArea(tab === 'election' ? renderElectionOutput() : renderRefOutput())
             )}
+          </div>
+
+          <div className="mt-4 px-3 text-center text-[11px] text-gray-400 leading-relaxed">
+            <div className="font-bold text-gray-500">{APP_NAME}</div>
+            <div>版本 {APP_VERSION || '—'}</div>
+            <div>開發人員：{APP_DEVELOPER}　協助人員：{APP_ASSISTANT}</div>
           </div>
         </div>
       );
