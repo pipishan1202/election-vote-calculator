@@ -813,17 +813,17 @@
           /* 名稱相同的項目保留已填票數；會被刪掉票數時先確認 */
           const lost = data.filter(d => {
             const n = names.indexOf(d.id);
-            if (n < 0) return hasVotes(d);
+            if (n < 0) return hasVotes(d) || Number(d.G) > 0;
             return d.candidates.slice(Number(ans.detail[keys[n]].count)).some(v => Number(v) > 0);
           }).map(d => d.id).concat(refData.slice(ans.kinds.referendum ? cases : 0).filter(hasVotes).map(d => d.id));
-          if (lost.length && !window.confirm(`「${lost.join('」「')}」已填的票數會被刪除，此動作無法復原。確定要套用新設定嗎？`)) return;
+          if (lost.length && !window.confirm(`「${lost.join('」「')}」已填的人數或票數會被刪除，此動作無法復原。確定要套用新設定嗎？`)) return;
         }
         const oldIndex = names.map(n => redo ? data.findIndex(d => d.id === n) : -1);
         let nextData = keys.map((k, i) => {
           const old = oldIndex[i] >= 0 ? data[oldIndex[i]] : null;
           const d = ans.detail[k];
           return {
-            id: names[i], G: toInt(d.g), F: old ? old.F : 0, B: old ? old.B : 0,
+            id: names[i], G: toInt(d.g) || (old ? toInt(old.G) : 0), F: old ? old.F : 0,   /* 人數留空時沿用原值 */ B: old ? old.B : 0,
             candidates: zeros(Number(d.count)).map((z, c) => old && old.candidates[c] !== undefined ? old.candidates[c] : z),
             order: i + 1, inReport: true
           };
@@ -832,7 +832,7 @@
         if (!nextData.length) nextData = [{ ...initialData[0], candidates: zeros(18), inReport: false }];
         const nextRef = zeros(cases).map((_, i) => {
           const old = redo && ans.kinds.referendum ? refData[i] : null;
-          return { id: `案${i + 1}`, F: old ? old.F : 0, A1: old ? old.A1 : 0, A2: old ? old.A2 : 0, B: old ? old.B : 0, G: ans.kinds.referendum ? toInt(ans.caseG[i]) : 0 };
+          return { id: `案${i + 1}`, F: old ? old.F : 0, A1: old ? old.A1 : 0, A2: old ? old.A2 : 0, B: old ? old.B : 0, G: ans.kinds.referendum ? toInt(ans.caseG[i]) || (old ? toInt(old.G) : 0) : 0 };
         });
         setIssueData(prev => ({
           election: nextData.map((_, i) => (oldIndex[i] >= 0 && prev.election[oldIndex[i]]) || blankIssue()),
@@ -880,13 +880,6 @@
               className={`px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm text-white whitespace-nowrap ${allLocked ? 'bg-amber-500' : 'bg-gray-600'}`}>
               {allLocked ? '🔓 解除鎖定' : '🔒 一鍵鎖定'}
             </button>
-          </div>
-          <div>
-            <button onClick={() => setWizard('redo')} disabled={anyLocked}
-              className="w-full bg-white rounded-xl p-3 card-shadow border border-blue-300 text-sm font-bold text-blue-700 disabled:opacity-50">
-              🧭 重新引導設定
-            </button>
-            {anyLocked && <p className="mt-1 text-[11px] text-gray-500 text-center">已鎖定，請先按「🔓 解除鎖定」才能重新設定。</p>}
           </div>
           <details open={openIo} onToggle={(e) => setOpenIo(e.currentTarget.open)} className="bg-white rounded-xl card-shadow border border-blue-100">
             <summary className="p-3 text-sm font-bold text-blue-700 cursor-pointer">💾 匯出／匯入（設定 或 整體資料）</summary>
@@ -1412,6 +1405,18 @@
         <div className="min-h-screen pb-10">
           {/* Header */}
           <div className="bg-white shadow-md sticky top-0 z-20 p-3">
+            <div className="flex justify-end mb-1">
+              <button
+                onClick={() => {
+                  if (anyLocked) { window.alert('目前已鎖定，請先到「選舉」或「公民投票」頁按「🔓 解除鎖定」，再重新設定。'); return; }
+                  if (landscape) exitLandscape();
+                  setWizard('redo');
+                }}
+                className="px-3 py-1 rounded-lg text-xs font-bold shadow-sm bg-white text-blue-700 border border-blue-600"
+              >
+                🧭 重新引導設定
+              </button>
+            </div>
             <div className="flex flex-wrap justify-between items-center gap-2">
               <div>
                 <div className="text-base font-black text-blue-700 leading-tight">{APP_NAME} <span className="text-sm font-bold text-white bg-blue-600 rounded px-1.5 py-0.5 align-middle">v{APP_VERSION}</span></div>
