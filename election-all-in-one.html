@@ -1,4 +1,4 @@
-<!DOCTYPE html><!-- 20261129222415 -->
+<!DOCTYPE html><!-- 20261211120000 -->
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
@@ -46,7 +46,7 @@
     ];
 
     /* ===== 本機記憶（localStorage，僅存在這台裝置的這個瀏覽器） ===== */
-    const STORAGE_KEYS = { election: 'voteCalc_election_v1', referendum: 'voteCalc_referendum_v1', issue: 'voteCalc_issue_v1', preset: 'voteCalc_preset_v1' };
+    const STORAGE_KEYS = { election: 'voteCalc_election_v1', referendum: 'voteCalc_referendum_v1', issue: 'voteCalc_issue_v1', preset: 'voteCalc_preset_v1', setup: 'voteCalc_setup_v1' };
 
     /* ===== 發出票數計算資料：每種票各自記住 領到票數、剩餘百張疊數、散張 ===== */
     const blankIssue = () => ({ received: '', stacks: '', loose: '' });
@@ -175,13 +175,236 @@
       return <div ref={boxRef} className="table-container" style={{ fontSize: fs + 'px' }}>{children}</div>;
     };
 
+    /* ===== 引導式設定：沒有舊資料時自動出現，也可由「重新引導設定」叫出 ===== */
+    const WIZARD_TYPES = [
+      { key: 'president', name: '總統' },
+      { key: 'legislator', name: '立法委員' },
+      { key: 'mayor', name: '縣長' },
+      { key: 'councilor', name: '縣議員', district: true },
+      { key: 'town', name: '鎮長' },
+      { key: 'townrep', name: '鎮民代表' },
+      { key: 'village', name: '村里長' },
+      { key: 'plain', name: '平地原住民議員', district: true },
+      { key: 'mountain', name: '山地原住民議員', district: true }
+    ];
+    const wizardType = (k) => WIZARD_TYPES.find(t => t.key === k);
+    const wizardName = (k, detail) => {
+      const t = wizardType(k);
+      const district = detail[k] && detail[k].district;
+      return t.name + (t.district && district ? `（第${district}選區）` : '');
+    };
+    const blankAnswers = () => ({ kinds: { election: false, referendum: false }, order: [], detail: {}, cases: 1, caseG: [] });
+    const onlyDigits = (v) => v.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+
+    const WizardNumber = ({ value, placeholder, onChange }) => (
+      <input type="text" inputMode="numeric" value={value} placeholder={placeholder} onChange={(e) => onChange(onlyDigits(e.target.value))}
+        className="w-full min-w-0 text-xl text-center font-bold border-2 border-gray-300 rounded-lg px-2 py-2 focus:outline-none focus:border-blue-600" />
+    );
+
+    const SetupWizard = ({ first, initial, onSkip, onEnter, onFinish }) => {
+      const [ans, setAns] = React.useState(initial);
+      const [step, setStep] = React.useState(first ? 'welcome' : 'kind');
+      const [fromSummary, setFromSummary] = React.useState(false);   /* 從總覽跳回修改時，按下一步直接回總覽 */
+      React.useEffect(() => { window.scrollTo(0, 0); }, [step]);
+
+      const { kinds, order, detail, cases, caseG } = ans;
+      const det = (k) => ({ district: '', count: '', g: '', ...detail[k] });
+      const setDet = (k, field, value) => setAns(a => ({ ...a, detail: { ...a.detail, [k]: { district: '', count: '', g: '', ...a.detail[k], [field]: value } } }));
+      const ready = (k) => Number(det(k).count) >= 1 && (!wizardType(k).district || Number(det(k).district) >= 1);
+
+      const pages = [
+        ...(first ? ['welcome'] : []), 'kind',
+        ...(kinds.election ? ['types', ...order.map((_, i) => 'detail:' + i)] : []),
+        ...(kinds.referendum ? ['cases'] : []),
+        'summary'
+      ];
+      const pos = Math.max(0, pages.indexOf(step));
+      const goBack = () => { setFromSummary(false); setStep(pages[pos - 1]); };
+      const goNext = () => {
+        if (fromSummary) { setFromSummary(false); setStep('summary'); }
+        else setStep(pages[pos + 1]);
+      };
+      const jump = (to) => { setFromSummary(true); setStep(to); };
+
+      const btn = 'rounded-lg border-2 font-bold py-2 px-2';
+      const plain = `${btn} border-gray-300 bg-white text-gray-700`;
+      const picked = `${btn} border-blue-600 bg-blue-50 text-blue-700`;
+      const primary = `${btn} border-blue-600 bg-blue-600 text-white disabled:opacity-40`;
+      const title = (text, hint) => (
+        <div className="mb-3">
+          <h2 className="text-xl font-black text-gray-800">{text}</h2>
+          {hint && <p className="text-xs text-gray-500 mt-1">{hint}</p>}
+        </div>
+      );
+      const nav = (ok, label = '下一步', action = goNext) => (
+        <div className="flex gap-2 mt-4">
+          {pos > 0 && <button onClick={goBack} className={`flex-1 ${plain}`}>← 上一步</button>}
+          <button onClick={action} disabled={!ok} className={`flex-1 ${primary}`}>{label}</button>
+        </div>
+      );
+      const nextLabel = fromSummary ? '回到總覽' : '下一步';
+
+      const toggleType = (k) => {
+        setFromSummary(false);
+        /* 保留調整過的順序，新勾選的排最後 */
+        setAns(a => ({ ...a, order: a.order.includes(k) ? a.order.filter(x => x !== k) : [...a.order, k] }));
+      };
+      const swap = (i, dir) => {
+        const seq = [...order];
+        [seq[i], seq[i + dir]] = [seq[i + dir], seq[i]];
+        setAns({ ...ans, order: seq });
+      };
+
+      let body;
+      if (step === 'welcome') {
+        body = (
+          <>
+            {title('歡迎使用', '偵測到這台裝置沒有舊資料。回答幾個問題，系統幫你完成初步設定。')}
+            <div className="flex flex-col gap-2">
+              <button onClick={goNext} className={primary}>開始設定</button>
+              <button onClick={onSkip} className={plain}>略過，自己設定</button>
+              <button onClick={onEnter} className={plain}>已設定過，直接進入系統</button>
+            </div>
+            <p className="text-xs text-gray-500 mt-2">有收到設定檔或備份的話，選「已設定過」即可匯入。</p>
+          </>
+        );
+      } else if (step === 'kind') {
+        body = (
+          <>
+            {title('要辦理哪一類計算？', '同一天兩種都有的話，可以兩個都選。')}
+            <div className="grid grid-cols-2 gap-2">
+              {[['election', '🗳️ 選舉類'], ['referendum', '📜 公投類']].map(([k, label]) => (
+                <button key={k} onClick={() => { setFromSummary(false); setAns({ ...ans, kinds: { ...kinds, [k]: !kinds[k] } }); }} className={`text-lg py-4 ${kinds[k] ? picked : plain}`}>
+                  {kinds[k] ? '✔ ' : ''}{label}
+                </button>
+              ))}
+            </div>
+            {nav(kinds.election || kinds.referendum, nextLabel)}
+          </>
+        );
+      } else if (step === 'types') {
+        body = (
+          <>
+            {title('有哪些選舉種類？', '點選這次要辦理的項目（可複選）。')}
+            <div className="grid grid-cols-2 gap-2">
+              {WIZARD_TYPES.map(t => (
+                <button key={t.key} onClick={() => toggleType(t.key)} className={order.includes(t.key) ? picked : plain}>
+                  {order.includes(t.key) ? '✔ ' : ''}{t.name}
+                </button>
+              ))}
+            </div>
+            {nav(order.length > 0, nextLabel)}
+          </>
+        );
+      } else if (step.startsWith('detail:')) {
+        const i = Number(step.split(':')[1]);
+        const k = order[i];
+        const t = wizardType(k);
+        const d = det(k);
+        const setCount = (n) => setDet(k, 'count', String(Math.min(60, Math.max(1, n))));
+        const label = 'block text-sm font-bold text-gray-700 mt-3 mb-1';
+        body = (
+          <div key={k}>
+            {title(t.name, `選舉項目 ${i + 1} / ${order.length}`)}
+            {t.district && (
+              <>
+                <label className={label}>是第幾選區？</label>
+                <WizardNumber value={d.district} placeholder="例如 3" onChange={(v) => setDet(k, 'district', v)} />
+              </>
+            )}
+            <label className={label}>有幾位參選人？</label>
+            <div className="flex gap-2">
+              <button onClick={() => setCount(Number(d.count) - 1)} className={`w-14 text-xl ${plain}`}>−</button>
+              <WizardNumber value={d.count} placeholder="人數" onChange={(v) => setDet(k, 'count', v === '' ? '' : String(Math.min(60, Number(v))))} />
+              <button onClick={() => setCount(Number(d.count) + 1)} className={`w-14 text-xl ${plain}`}>＋</button>
+            </div>
+            <div className="flex flex-wrap gap-1 mt-2">
+              {[2, 3, 4, 5, 6, 8, 10, 12].map(n => (
+                <button key={n} onClick={() => setCount(n)} className={`text-sm ${d.count === String(n) ? picked : plain}`}>{n} 人</button>
+              ))}
+            </div>
+            <label className={label}>領票人數 (G)（還不知道可以先空著）</label>
+            <WizardNumber value={d.g} placeholder="之後再填" onChange={(v) => setDet(k, 'g', v)} />
+            {nav(ready(k), nextLabel)}
+          </div>
+        );
+      } else if (step === 'cases') {
+        body = (
+          <>
+            {title('公投有幾案？', '各案的投票權人數還不知道可以先空著。')}
+            <div className="grid grid-cols-4 gap-1">
+              {Array.from({ length: Math.max(8, cases) }, (_, i) => i + 1).map(n => (
+                <button key={n} onClick={() => setAns({ ...ans, cases: n })} className={`text-sm ${cases === n ? picked : plain}`}>{n} 案</button>
+              ))}
+            </div>
+            <div className="mt-3 text-sm font-bold text-gray-700">投票權人數 (G)</div>
+            {Array.from({ length: cases }, (_, i) => (
+              <div key={i} className="flex items-center gap-2 mt-2">
+                <span className="w-12 font-bold">案{i + 1}</span>
+                <WizardNumber value={caseG[i] || ''} placeholder="之後再填" onChange={(v) => setAns(a => { const g = [...a.caseG]; g[i] = v; return { ...a, caseG: g }; })} />
+              </div>
+            ))}
+            {nav(true, nextLabel)}
+          </>
+        );
+      } else {
+        const ok = !kinds.election || (order.length > 0 && order.every(ready));
+        const small = 'px-2 py-1 rounded bg-gray-100 text-xs font-bold disabled:opacity-30';
+        body = (
+          <>
+            {title('確認設定', '順序請調成跟紙本報表一樣。')}
+            {kinds.election && order.map((k, i) => (
+              <div key={k} className="flex items-center gap-1 rounded-lg border border-blue-100 p-2 mb-1">
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-blue-700">{i + 1}. {wizardName(k, detail)}</div>
+                  <div className="text-xs text-gray-500">參選 {det(k).count || '未填'} 人｜領票 {det(k).g || '未填'}</div>
+                </div>
+                <button onClick={() => swap(i, -1)} disabled={i === 0} className={small}>▲</button>
+                <button onClick={() => swap(i, 1)} disabled={i === order.length - 1} className={small}>▼</button>
+                <button onClick={() => jump('detail:' + i)} className={small}>修改</button>
+              </div>
+            ))}
+            {kinds.referendum && (
+              <div className="flex items-center gap-1 rounded-lg border border-blue-100 p-2 mb-1">
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-blue-700">公民投票 {cases} 案</div>
+                  <div className="text-xs text-gray-500">已填投票權人數 {caseG.slice(0, cases).filter(Boolean).length} 案</div>
+                </div>
+                <button onClick={() => jump('cases')} className={small}>修改</button>
+              </div>
+            )}
+            {nav(ok, '✔ 完成設定', () => onFinish(ans))}
+          </>
+        );
+      }
+
+      return (
+        <div className="max-w-md mx-auto p-3">
+          <div className="text-base font-black text-blue-700 mb-2">{APP_NAME}</div>
+          {!first && <button onClick={onEnter} className="w-full mb-2 rounded-lg border-2 border-gray-300 bg-white py-2 text-sm font-bold text-gray-700">已設定過，直接進入系統（不變更）</button>}
+          <div className="h-1.5 bg-gray-200 rounded mb-3 overflow-hidden">
+            <div className="h-full bg-blue-600" style={{ width: (pos / Math.max(1, pages.length - 1) * 100) + '%' }} />
+          </div>
+          <div className="bg-white rounded-xl p-4 card-shadow">{body}</div>
+        </div>
+      );
+    };
+
     const App = () => {
+      /* 'first' 首次使用（沒有任何舊資料）、'redo' 重新引導、null 一般畫面 */
+      const [wizard, setWizard] = React.useState(() => {
+        try { return Object.values(STORAGE_KEYS).some(k => localStorage.getItem(k) !== null) ? null : 'first'; } catch (e) { return null; }
+      });
       const [tab, setTab] = React.useState('election');
+      const [openIo, setOpenIo] = React.useState(false);
       const [data, setData] = React.useState(() => {
         const saved = loadSaved(STORAGE_KEYS.election, initialData, d => d && Array.isArray(d.candidates), true);
         /* 舊存檔若沒有「總統」「立法委員」，自動補在最後（預設列入，可自行取消勾選） */
         let next = saved;
-        ['總統', '立法委員'].forEach(nm => {
+        /* 用過引導設定（或略過）的資料不補，項目以使用者的設定為準 */
+        let guided = false;
+        try { guided = localStorage.getItem(STORAGE_KEYS.setup) !== null; } catch (e) {}
+        if (!guided) ['總統', '立法委員'].forEach(nm => {
           if (!next.some(d => d.id === nm)) {
             const mx = next.reduce((m, d, k) => Math.max(m, itemOrder(d, k)), 0);
             next = [...next, { id: nm, G: 0, F: 0, candidates: zeros(18), B: 0, order: mx + 1, inReport: true }];
@@ -192,8 +415,9 @@
       const [newItemName, setNewItemName] = React.useState('');
       const [refData, setRefData] = React.useState(() => loadSaved(STORAGE_KEYS.referendum, initialRefData, d => d && 'A1' in d, true));
 
-      React.useEffect(() => { saveData(STORAGE_KEYS.election, data); }, [data]);
-      React.useEffect(() => { saveData(STORAGE_KEYS.referendum, refData); }, [refData]);
+      /* 首次引導尚未完成前不存檔，中途關掉的話下次仍會出現引導 */
+      React.useEffect(() => { if (wizard !== 'first') saveData(STORAGE_KEYS.election, data); }, [data, wizard]);
+      React.useEffect(() => { if (wizard !== 'first') saveData(STORAGE_KEYS.referendum, refData); }, [refData, wizard]);
       /* 鎖定項目：報表項目（順序／列入／名稱）、領票人數 (G)、公投案數、候選人數，可各自鎖定／解除 */
       const [locks, setLocks] = React.useState(() => {
         const none = { items: false, G: false, ref: false, cands: false };
@@ -205,8 +429,8 @@
         return none;
       });
       React.useEffect(() => {
-        try { localStorage.setItem(STORAGE_KEYS.preset, JSON.stringify(locks)); } catch (e) {}
-      }, [locks]);
+        if (wizard !== 'first') saveData(STORAGE_KEYS.preset, locks);
+      }, [locks, wizard]);
       const lockItems = locks.items, lockG = locks.G, lockRef = locks.ref, lockCands = locks.cands;
       const allLocked = lockItems && lockG && lockRef && lockCands;
       /* 一鍵鎖定／解除：事先能處理的項目（報表項目、領票人數、公投案數、候選人數）一起處理 */
@@ -216,7 +440,7 @@
       const [issueData, setIssueData] = React.useState(loadIssue);
       const [issueSel, setIssueSel] = React.useState('election-0');
       const [calcBack, setCalcBack] = React.useState(null);   /* 從選舉／公投頁跳進計算機時，記住來源頁與捲動位置 */
-      React.useEffect(() => { saveData(STORAGE_KEYS.issue, issueData); }, [issueData]);
+      React.useEffect(() => { if (wizard !== 'first') saveData(STORAGE_KEYS.issue, issueData); }, [issueData, wizard]);
       const [viewMode, setViewMode] = React.useState('input');
       const [landscape, setLandscape] = React.useState(false);
       const [outputPart, setOutputPart] = React.useState('all');  /* 輸出表格顯示範圍：all 全部 / front 前段 / back 後段 */
@@ -564,6 +788,74 @@
         e.target.value = '';
       };
 
+      /* ===== 引導設定：帶入上次的答案、套用結果 ===== */
+      const wizardInitial = () => {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.setup)); } catch (e) {}
+        if (!saved || !saved.kinds) return blankAnswers();
+        const ans = { ...blankAnswers(), ...saved };
+        /* 主畫面改過的人數、候選人數以目前資料為準 */
+        const detail = { ...ans.detail };
+        ans.order.forEach(k => {
+          const cur = data.find(d => d.id === wizardName(k, ans.detail));
+          if (cur) detail[k] = { ...detail[k], count: String(cur.candidates.length), g: toInt(cur.G) ? String(toInt(cur.G)) : '' };
+        });
+        const caseG = ans.kinds.referendum ? refData.map(d => toInt(d.G) ? String(toInt(d.G)) : '') : ans.caseG;
+        return { ...ans, detail, caseG, cases: ans.kinds.referendum ? refData.length : ans.cases };
+      };
+      const finishWizard = (ans) => {
+        const redo = wizard === 'redo';
+        const keys = ans.kinds.election ? ans.order : [];
+        const names = keys.map(k => wizardName(k, ans.detail));
+        const cases = ans.kinds.referendum ? ans.cases : 1;
+        const hasVotes = (d) => [d.F, d.B, d.A1, d.A2, ...(d.candidates || [])].some(v => Number(v) > 0);
+        if (redo) {
+          /* 名稱相同的項目保留已填票數；會被刪掉票數時先確認 */
+          const lost = data.filter(d => {
+            const n = names.indexOf(d.id);
+            if (n < 0) return hasVotes(d);
+            return d.candidates.slice(Number(ans.detail[keys[n]].count)).some(v => Number(v) > 0);
+          }).map(d => d.id).concat(refData.slice(ans.kinds.referendum ? cases : 0).filter(hasVotes).map(d => d.id));
+          if (lost.length && !window.confirm(`「${lost.join('」「')}」已填的票數會被刪除，此動作無法復原。確定要套用新設定嗎？`)) return;
+        }
+        const oldIndex = names.map(n => redo ? data.findIndex(d => d.id === n) : -1);
+        let nextData = keys.map((k, i) => {
+          const old = oldIndex[i] >= 0 ? data[oldIndex[i]] : null;
+          const d = ans.detail[k];
+          return {
+            id: names[i], G: toInt(d.g), F: old ? old.F : 0, B: old ? old.B : 0,
+            candidates: zeros(Number(d.count)).map((z, c) => old && old.candidates[c] !== undefined ? old.candidates[c] : z),
+            order: i + 1, inReport: true
+          };
+        });
+        /* 只辦公投時，保留一個不列入報表的空白項目（系統資料至少要有一項） */
+        if (!nextData.length) nextData = [{ ...initialData[0], candidates: zeros(18), inReport: false }];
+        const nextRef = zeros(cases).map((_, i) => {
+          const old = redo && ans.kinds.referendum ? refData[i] : null;
+          return { id: `案${i + 1}`, F: old ? old.F : 0, A1: old ? old.A1 : 0, A2: old ? old.A2 : 0, B: old ? old.B : 0, G: ans.kinds.referendum ? toInt(ans.caseG[i]) : 0 };
+        });
+        setIssueData(prev => ({
+          election: nextData.map((_, i) => (oldIndex[i] >= 0 && prev.election[oldIndex[i]]) || blankIssue()),
+          referendum: nextRef.map((_, i) => (redo && prev.referendum[i]) || blankIssue())
+        }));
+        setData(nextData);
+        setRefData(nextRef);
+        saveData(STORAGE_KEYS.setup, ans);
+        setIssueSel(keys.length ? 'election-0' : 'referendum-0');
+        setCalcBack(null);
+        setViewMode('input');
+        setTab(keys.length ? 'election' : 'referendum');
+        setWizard(null);
+        window.scrollTo(0, 0);
+      };
+      const skipWizard = () => { saveData(STORAGE_KEYS.setup, { skipped: true }); setWizard(null); };
+      /* 已設定過直接進入：首次使用時順便展開匯入區；重新引導時不變更任何資料 */
+      const enterSystem = () => {
+        if (wizard === 'first') { setOpenIo(true); skipWizard(); }
+        else setWizard(null);
+      };
+      const anyLocked = lockItems || lockG || lockRef || lockCands;
+
       /* 使用流程說明 + 選舉日前預設鎖定 */
       const renderTopPanel = (kind) => (
         <>
@@ -589,7 +881,14 @@
               {allLocked ? '🔓 解除鎖定' : '🔒 一鍵鎖定'}
             </button>
           </div>
-          <details className="bg-white rounded-xl card-shadow border border-blue-100">
+          <div>
+            <button onClick={() => setWizard('redo')} disabled={anyLocked}
+              className="w-full bg-white rounded-xl p-3 card-shadow border border-blue-300 text-sm font-bold text-blue-700 disabled:opacity-50">
+              🧭 重新引導設定
+            </button>
+            {anyLocked && <p className="mt-1 text-[11px] text-gray-500 text-center">已鎖定，請先按「🔓 解除鎖定」才能重新設定。</p>}
+          </div>
+          <details open={openIo} onToggle={(e) => setOpenIo(e.currentTarget.open)} className="bg-white rounded-xl card-shadow border border-blue-100">
             <summary className="p-3 text-sm font-bold text-blue-700 cursor-pointer">💾 匯出／匯入（設定 或 整體資料）</summary>
             <div className="px-3 pb-3 space-y-2">
               <div className="rounded-lg bg-blue-50 border border-blue-100 p-2 space-y-1.5">
@@ -895,7 +1194,7 @@
         let idx = Number(idxStr);
         if (idx >= srcOf(group).length || (group === 'election' && srcOf(group)[idx].inReport === false)) {
           /* 選到的公投案已被移除，或該選舉項目已不列入報表：改選第一個列入報表的項目 */
-          group = 'election';
+          group = reportRows.length ? 'election' : 'referendum';   /* 只辦公投時改選公投案 */
           idx = reportRows.length ? reportRows[0].i : 0;
         }
         const cur = { ...(issueData[group][idx] || blankIssue()), received: receivedOf(group, idx) };
@@ -1103,6 +1402,11 @@
           </div>
         );
       };
+
+      if (wizard) {
+        return <SetupWizard first={wizard === 'first'} initial={wizard === 'redo' ? wizardInitial() : blankAnswers()}
+          onSkip={skipWizard} onEnter={enterSystem} onFinish={finishWizard} />;
+      }
 
       return (
         <div className="min-h-screen pb-10">
